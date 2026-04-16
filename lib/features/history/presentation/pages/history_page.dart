@@ -18,12 +18,24 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
   String _selectedYear = 'Năm 2025';
   String _selectedMonth = 'Tháng 8';
   String _selectedDay = 'Tất cả ngày';
-  
+
   // Danh sách các tùy chọn lọc
   final List<String> _currencies = ['VND', 'USD', 'EUR'];
   final List<String> _years = ['Năm 2025', 'Năm 2024', 'Năm 2023'];
-  final List<String> _months = ['Tháng 1', 'Tháng 2', 'Tháng 3', 'Tháng 4', 'Tháng 5', 'Tháng 6', 
-                                'Tháng 7', 'Tháng 8', 'Tháng 9', 'Tháng 10', 'Tháng 11', 'Tháng 12'];
+  final List<String> _months = [
+    'Tháng 1',
+    'Tháng 2',
+    'Tháng 3',
+    'Tháng 4',
+    'Tháng 5',
+    'Tháng 6',
+    'Tháng 7',
+    'Tháng 8',
+    'Tháng 9',
+    'Tháng 10',
+    'Tháng 11',
+    'Tháng 12',
+  ];
   final List<String> _days = ['Tất cả ngày', 'Hôm nay', 'Hôm qua', 'Tuần này'];
 
   @override
@@ -34,11 +46,17 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final incomeExpenses = ref.watch(incomeExpensesProvider);
-    
+    final historyGroupsAsync = ref.watch(incomeExpenseHistoryProvider('month'));
+    final List<IncomeExpense> incomeExpenses = historyGroupsAsync.maybeWhen(
+      data: (groups) => groups.expand((g) => g.items).toList(),
+      loading: () => <IncomeExpense>[],
+      error: (_, __) => <IncomeExpense>[],
+      orElse: () => <IncomeExpense>[],
+    );
+
     // Lọc giao dịch theo các bộ lọc
     final filteredTransactions = _getFilteredTransactions(incomeExpenses);
-    
+
     // Tính toán thống kê
     double totalIncome = 0;
     double totalExpense = 0;
@@ -74,7 +92,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                       ),
                     ),
                   ),
-                  
+
                   // Phần tìm kiếm và lọc
                   Container(
                     padding: const EdgeInsets.all(16),
@@ -93,12 +111,14 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                             Expanded(
                               child: Container(
                                 height: 50,
-                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
                                 decoration: BoxDecoration(
                                   color: Colors.white,
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(color: Colors.grey[300]!),
-                                ),    
+                                ),
                                 child: TextField(
                                   controller: _searchController,
                                   decoration: const InputDecoration(
@@ -125,9 +145,9 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                             ),
                           ],
                         ),
-                        
+
                         const SizedBox(height: 16),
-                        
+
                         // Nút bộ lọc
                         Container(
                           width: double.infinity,
@@ -135,7 +155,10 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                           decoration: BoxDecoration(
                             color: Colors.white,
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: Colors.pink[400]!, width: 2),
+                            border: Border.all(
+                              color: Colors.pink[400]!,
+                              width: 2,
+                            ),
                           ),
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -157,23 +180,35 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                             ],
                           ),
                         ),
-                        
+
                         const SizedBox(height: 16),
-                        
+
                         // Các bộ lọc đang hoạt động
                         Wrap(
                           spacing: 12,
                           runSpacing: 12,
                           children: [
-                            _buildActiveFilterChip(_selectedCurrency, () => _showCurrencyDialog()),
-                            _buildActiveFilterChip(_selectedYear, () => _showYearDialog()),
-                            _buildActiveFilterChip(_selectedMonth, () => _showMonthDialog()),
-                            _buildActiveFilterChip(_selectedDay, () => _showDayDialog()),
+                            _buildActiveFilterChip(
+                              _selectedCurrency,
+                              () => _showCurrencyDialog(),
+                            ),
+                            _buildActiveFilterChip(
+                              _selectedYear,
+                              () => _showYearDialog(),
+                            ),
+                            _buildActiveFilterChip(
+                              _selectedMonth,
+                              () => _showMonthDialog(),
+                            ),
+                            _buildActiveFilterChip(
+                              _selectedDay,
+                              () => _showDayDialog(),
+                            ),
                           ],
                         ),
-                        
+
                         const SizedBox(height: 20),
-                        
+
                         // Thống kê tài chính
                         Container(
                           padding: const EdgeInsets.all(16),
@@ -195,7 +230,11 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                               Expanded(
                                 child: Column(
                                   children: [
-                                    Icon(Icons.account_balance_wallet, color: Colors.green, size: 24),
+                                    Icon(
+                                      Icons.account_balance_wallet,
+                                      color: Colors.green,
+                                      size: 24,
+                                    ),
                                     const SizedBox(height: 8),
                                     Text(
                                       'Thu',
@@ -206,26 +245,30 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 4),
-                                                                         GestureDetector(
-                                        onTap: _showCurrencyDialog,
-                                        child: Text(
-                                          '${_formatCurrency(totalIncome)} $_selectedCurrency',
-                                          style: TextStyle(
-                                            color: Colors.green,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 16,
-                                          ),
+                                    GestureDetector(
+                                      onTap: _showCurrencyDialog,
+                                      child: Text(
+                                        '${_formatCurrency(totalIncome)} $_selectedCurrency',
+                                        style: TextStyle(
+                                          color: Colors.green,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
                                         ),
                                       ),
+                                    ),
                                   ],
                                 ),
                               ),
-                              
+
                               // Chi tiêu
                               Expanded(
                                 child: Column(
                                   children: [
-                                    Icon(Icons.shopping_cart, color: Colors.red, size: 24),
+                                    Icon(
+                                      Icons.shopping_cart,
+                                      color: Colors.red,
+                                      size: 24,
+                                    ),
                                     const SizedBox(height: 8),
                                     Text(
                                       'Chi',
@@ -236,26 +279,30 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 4),
-                                                                         GestureDetector(
-                                        onTap: _showCurrencyDialog,
-                                        child: Text(
-                                          '${_formatCurrency(totalExpense)} $_selectedCurrency',
-                                          style: TextStyle(
-                                            color: Colors.red,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 16,
-                                          ),
+                                    GestureDetector(
+                                      onTap: _showCurrencyDialog,
+                                      child: Text(
+                                        '${_formatCurrency(totalExpense)} $_selectedCurrency',
+                                        style: TextStyle(
+                                          color: Colors.red,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
                                         ),
                                       ),
+                                    ),
                                   ],
                                 ),
                               ),
-                              
+
                               // Còn lại
                               Expanded(
                                 child: Column(
                                   children: [
-                                    Icon(Icons.savings, color: Colors.orange, size: 24),
+                                    Icon(
+                                      Icons.savings,
+                                      color: Colors.orange,
+                                      size: 24,
+                                    ),
                                     const SizedBox(height: 8),
                                     Text(
                                       'Còn',
@@ -266,17 +313,17 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 4),
-                                                                         GestureDetector(
-                                        onTap: _showCurrencyDialog,
-                                        child: Text(
-                                          '${_formatCurrency(remaining)} $_selectedCurrency',
-                                          style: TextStyle(
-                                            color: Colors.orange,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 16,
-                                          ),
+                                    GestureDetector(
+                                      onTap: _showCurrencyDialog,
+                                      child: Text(
+                                        '${_formatCurrency(remaining)} $_selectedCurrency',
+                                        style: TextStyle(
+                                          color: Colors.orange,
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
                                         ),
                                       ),
+                                    ),
                                   ],
                                 ),
                               ),
@@ -290,7 +337,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
               ),
             ),
           ),
-          
+
           // PHẦN 2: NỘI DUNG - HIỂN THỊ DANH SÁCH GIAO DỊCH
           Expanded(
             child: Container(
@@ -320,7 +367,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                             ],
                           ),
                         ),
-                        
+
                         // Danh sách giao dịch
                         Expanded(
                           child: ListView.builder(
@@ -328,15 +375,21 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                             itemCount: filteredTransactions.length,
                             itemBuilder: (context, index) {
                               final transaction = filteredTransactions[index];
-                              final showDateSeparator = index == 0 || 
-                                  _shouldShowDateSeparator(filteredTransactions[index - 1], transaction);
-                              
+                              final showDateSeparator =
+                                  index == 0 ||
+                                  _shouldShowDateSeparator(
+                                    filteredTransactions[index - 1],
+                                    transaction,
+                                  );
+
                               return Column(
                                 children: [
                                   if (showDateSeparator) ...[
                                     Container(
                                       width: double.infinity,
-                                      padding: const EdgeInsets.symmetric(vertical: 8),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 8,
+                                      ),
                                       child: Text(
                                         'Ngày ${_formatDate(transaction.date)}',
                                         style: TextStyle(
@@ -348,7 +401,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                                     ),
                                   ],
                                   _buildTransactionCard(transaction),
-                                  if (index < filteredTransactions.length - 1) 
+                                  if (index < filteredTransactions.length - 1)
                                     const SizedBox(height: 12),
                                 ],
                               );
@@ -378,9 +431,7 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                           const SizedBox(height: 8),
                           Text(
                             'Hãy thử thay đổi bộ lọc hoặc tìm kiếm',
-                            style: TextStyle(
-                              color: Colors.grey[500],
-                            ),
+                            style: TextStyle(color: Colors.grey[500]),
                             textAlign: TextAlign.center,
                           ),
                         ],
@@ -431,14 +482,21 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
       ),
     );
 
-    final Color badgeColor = Color(int.parse('0xFF${(cat?.color ?? '#CCCCCC').substring(1)}'))
-        .withOpacity(0.2);
-    final Color edgeColor = Color(int.parse('0xFF${(cat?.color ?? '#CCCCCC').substring(1)}'));
+    final Color badgeColor = Color(
+      int.parse('0xFF${(cat?.color ?? '#CCCCCC').substring(1)}'),
+    ).withOpacity(0.2);
+    final Color edgeColor = Color(
+      int.parse('0xFF${(cat?.color ?? '#CCCCCC').substring(1)}'),
+    );
 
     final String currencyUnit = transaction.currency ?? _selectedCurrency;
-    final String sign = transaction.type == IncomeExpenseType.income ? '+' : '-';
-    final String formattedAmount = NumberFormat.decimalPattern('vi_VN').format(transaction.amount.round());
-    
+    final String sign = transaction.type == IncomeExpenseType.income
+        ? '+'
+        : '-';
+    final String formattedAmount = NumberFormat.decimalPattern(
+      'vi_VN',
+    ).format(transaction.amount.round());
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -464,9 +522,9 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
               ),
             ),
           ),
-          
+
           const SizedBox(width: 16),
-          
+
           // Thông tin giao dịch
           Expanded(
             child: Column(
@@ -482,19 +540,16 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
                 const SizedBox(height: 4),
                 Text(
                   cat?.text ?? 'Không xác định',
-                  style: TextStyle(
-                    color: Colors.grey[600],
-                    fontSize: 12,
-                  ),
+                  style: TextStyle(color: Colors.grey[600], fontSize: 12),
                 ),
               ],
             ),
           ),
-          
+
           // Số tiền
           Flexible(
             flex: 0,
-            child: FittedBox( 
+            child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerRight,
               child: InkWell(
@@ -520,50 +575,65 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     );
   }
 
-  List<IncomeExpense> _getFilteredTransactions(List<IncomeExpense> allTransactions) {
+  List<IncomeExpense> _getFilteredTransactions(
+    List<IncomeExpense> allTransactions,
+  ) {
     var filtered = allTransactions;
-    
+
     // Lọc theo tìm kiếm
     if (_searchController.text.isNotEmpty) {
       filtered = filtered.where((transaction) {
         return transaction.description?.toLowerCase().contains(
-          _searchController.text.toLowerCase()
-        ) ?? false;
+              _searchController.text.toLowerCase(),
+            ) ??
+            false;
       }).toList();
     }
-    
+
     // Lọc theo năm
     if (_selectedYear != 'Tất cả năm') {
       final year = int.tryParse(_selectedYear.replaceAll('Năm ', ''));
       if (year != null) {
-        filtered = filtered.where((transaction) => transaction.date.year == year).toList();
+        filtered = filtered
+            .where((transaction) => transaction.date.year == year)
+            .toList();
       }
     }
-    
+
     // Lọc theo tháng
     if (_selectedMonth != 'Tất cả tháng') {
       final month = int.tryParse(_selectedMonth.replaceAll('Tháng ', ''));
       if (month != null) {
-        filtered = filtered.where((transaction) => transaction.date.month == month).toList();
+        filtered = filtered
+            .where((transaction) => transaction.date.month == month)
+            .toList();
       }
     }
-    
+
     // Lọc theo ngày
     if (_selectedDay != 'Tất cả ngày') {
       final now = DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
-      
+
       switch (_selectedDay) {
         case 'Hôm nay':
           filtered = filtered.where((transaction) {
-            final transactionDate = DateTime(transaction.date.year, transaction.date.month, transaction.date.day);
+            final transactionDate = DateTime(
+              transaction.date.year,
+              transaction.date.month,
+              transaction.date.day,
+            );
             return transactionDate == today;
           }).toList();
           break;
         case 'Hôm qua':
           final yesterday = today.subtract(const Duration(days: 1));
           filtered = filtered.where((transaction) {
-            final transactionDate = DateTime(transaction.date.year, transaction.date.month, transaction.date.day);
+            final transactionDate = DateTime(
+              transaction.date.year,
+              transaction.date.month,
+              transaction.date.day,
+            );
             return transactionDate == yesterday;
           }).toList();
           break;
@@ -571,22 +641,34 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
           final startOfWeek = today.subtract(Duration(days: today.weekday - 1));
           final endOfWeek = startOfWeek.add(const Duration(days: 6));
           filtered = filtered.where((transaction) {
-            return transaction.date.isAfter(startOfWeek.subtract(const Duration(days: 1))) &&
-                   transaction.date.isBefore(endOfWeek.add(const Duration(days: 1)));
+            return transaction.date.isAfter(
+                  startOfWeek.subtract(const Duration(days: 1)),
+                ) &&
+                transaction.date.isBefore(
+                  endOfWeek.add(const Duration(days: 1)),
+                );
           }).toList();
           break;
       }
     }
-    
+
     // Sắp xếp theo ngày mới nhất
     filtered.sort((a, b) => b.date.compareTo(a.date));
-    
+
     return filtered;
   }
 
   bool _shouldShowDateSeparator(IncomeExpense previous, IncomeExpense current) {
-    final prevDate = DateTime(previous.date.year, previous.date.month, previous.date.day);
-    final currDate = DateTime(current.date.year, current.date.month, current.date.day);
+    final prevDate = DateTime(
+      previous.date.year,
+      previous.date.month,
+      previous.date.day,
+    );
+    final currDate = DateTime(
+      current.date.year,
+      current.date.month,
+      current.date.day,
+    );
     return prevDate != currDate;
   }
 
@@ -629,7 +711,11 @@ class _HistoryPageState extends ConsumerState<HistoryPage> {
     });
   }
 
-  void _showSelectionDialog(String title, List<String> options, Function(String) onSelect) {
+  void _showSelectionDialog(
+    String title,
+    List<String> options,
+    Function(String) onSelect,
+  ) {
     showDialog(
       context: context,
       builder: (BuildContext context) {

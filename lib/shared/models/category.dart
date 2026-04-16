@@ -1,6 +1,6 @@
 import 'package:hive/hive.dart';
+import 'package:uuid/uuid.dart';
 import 'income_expense.dart';
-
 
 @HiveType(typeId: 2)
 class Category {
@@ -95,19 +95,64 @@ class Category {
     };
   }
 
+  static IncomeExpenseType _parseType(dynamic type) {
+    if (type is IncomeExpenseType) {
+      return type;
+    } else if (type is int) {
+      if (type == 0) return IncomeExpenseType.expense;
+      if (type == 1) return IncomeExpenseType.income;
+      if (type == 2) return IncomeExpenseType.expense;
+      if (type == 3) return IncomeExpenseType.income;
+    } else if (type is String) {
+      final normalized = type.toLowerCase();
+      if (normalized == 'expense' ||
+          normalized == 'chi tieu' ||
+          normalized == '2') {
+        return IncomeExpenseType.expense;
+      }
+      if (normalized == 'income' ||
+          normalized == 'thu nhap' ||
+          normalized == '1') {
+        return IncomeExpenseType.income;
+      }
+    }
+    return IncomeExpenseType.expense;
+  }
+
   factory Category.fromJson(Map<String, dynamic> json) {
+    final now = DateTime.now();
+    DateTime parseDate(dynamic value) {
+      if (value == null) return now;
+      if (value is DateTime) return value;
+      if (value is String) {
+        try {
+          return DateTime.parse(value);
+        } catch (_) {
+          return now;
+        }
+      }
+      return now;
+    }
+
+    final createdAt = parseDate(
+      json['createdAt'] ?? json['createdDate'] ?? json['created_at'],
+    );
+    final updatedAt = parseDate(
+      json['updatedAt'] ?? json['modifiedDate'] ?? json['updated_at'],
+    );
+
     return Category(
-      id: json['id'],
+      id: json['id'] ?? json['categoryId'] ?? const Uuid().v4(),
       name: json['name'],
-      text: json['text'],
-      icon: json['icon'],
-      color: json['color'],
+      text: json['text'] ?? json['name'],
+      icon: json['icon'] ?? '📁',
+      color: json['color'] ?? '#CCCCCC',
       order: json['order'] ?? 0,
-      type: IncomeExpenseType.values[json['type']],
-      createdAt: DateTime.parse(json['createdAt']),
-      updatedAt: DateTime.parse(json['updatedAt']),
+      type: _parseType(json['type']),
+      createdAt: createdAt,
+      updatedAt: updatedAt,
       isSynced: json['isSynced'] ?? false,
-      userId: json['userId'],
+      userId: json['userId'] ?? json['createdBy'],
     );
   }
 

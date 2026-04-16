@@ -10,75 +10,90 @@ class ApiService {
   String? _accessToken;
 
   ApiService() {
-    _dio = Dio(BaseOptions(
-      baseUrl: AppConstants.baseUrl,
-      connectTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 30),
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-    ));
+    _dio = Dio(
+      BaseOptions(
+        baseUrl: AppConstants.baseUrl,
+        connectTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 30),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      ),
+    );
 
-    _dio.interceptors.add(InterceptorsWrapper(
-      onRequest: (options, handler) {
-        if (_accessToken != null) {
-          options.headers['Authorization'] = 'Bearer $_accessToken';
-        }
-        handler.next(options);
-      },
-      onError: (error, handler) {
-        if (error.response?.statusCode == 401) {
-          // Token expired, handle refresh token
-          _handleTokenExpired();
-        }
-        handler.next(error);
-      },
-    ));
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (_accessToken != null) {
+            options.headers['Authorization'] = 'Bearer $_accessToken';
+          }
+          handler.next(options);
+        },
+        onError: (error, handler) {
+          if (error.response?.statusCode == 401) {
+            // Token expired, handle refresh token
+            _handleTokenExpired();
+          }
+          handler.next(error);
+        },
+      ),
+    );
   }
 
+  /// Lưu token truy cập vào bộ nhớ để sử dụng cho các request sau
   void setAccessToken(String token) {
     _accessToken = token;
   }
 
+  /// Xóa token truy cập (dùng khi đăng xuất)
   void clearAccessToken() {
     _accessToken = null;
   }
 
+  /// Xử lý khi token hết hạn - xóa token hiện tại
   Future<void> _handleTokenExpired() async {
     // Implement refresh token logic
     clearAccessToken();
   }
 
+  /// Kiểm tra xem thiết bị có kết nối mạng không
   Future<bool> checkConnectivity() async {
     final connectivityResult = await Connectivity().checkConnectivity();
     return !connectivityResult.contains(ConnectivityResult.none);
   }
 
-  // Authentication APIs
+  // === Authentication APIs ===
+  /// Đăng nhập người dùng với tên đăng nhập và mật khẩu, trả về user info + token
   Future<Map<String, dynamic>> login(String userName, String password) async {
     try {
-      final response = await _dio.post(AppConstants.loginEndpoint, data: {
-        'userName': userName,
-        'password': password,
-      });
+      final response = await _dio.post(
+        AppConstants.loginEndpoint,
+        data: {'userName': userName, 'password': password},
+      );
 
       if (response.statusCode == 200) {
         final data = response.data;
 
         // Common flags/structures from various backends
         final bool successFlag =
-            (data is Map && (data['success'] == true || data['isSuccess'] == true)) ||
+            (data is Map &&
+                (data['success'] == true || data['isSuccess'] == true)) ||
             (data is Map && data['data'] != null);
 
         // Try to extract payload from multiple shapes
-        final dynamic payload =
-            (data is Map && data['data'] != null) ? data['data'] : data;
+        final dynamic payload = (data is Map && data['data'] != null)
+            ? data['data']
+            : data;
 
         // Extract tokens with multiple key possibilities
         final String? accessToken = (payload is Map)
-            ? (payload['accessToken'] ?? payload['token'] ?? payload['access_token']) as String?
-            : (data['accessToken'] ?? data['token'] ?? data['access_token']) as String?;
+            ? (payload['accessToken'] ??
+                      payload['token'] ??
+                      payload['access_token'])
+                  as String?
+            : (data['accessToken'] ?? data['token'] ?? data['access_token'])
+                  as String?;
         final String? refreshToken = (payload is Map)
             ? (payload['refreshToken'] ?? payload['refresh_token']) as String?
             : (data['refreshToken'] ?? data['refresh_token']) as String?;
@@ -94,22 +109,40 @@ class ApiService {
         // If user not wrapped, sometimes backend returns user fields at root
         if (userJson == null && payload is Map) {
           final possibleUserKeys = ['id', 'userName', 'username', 'fullName'];
-          final hasUserShape = possibleUserKeys.any((k) => payload.containsKey(k));
+          final hasUserShape = possibleUserKeys.any(
+            (k) => payload.containsKey(k),
+          );
           if (hasUserShape) userJson = payload;
         }
 
-        if (accessToken != null && userJson is Map) {
-          // Normalize user fields and fill missing values
+        // Build user source map from nested user object or top-level payload
+        Map<String, dynamic>? userSource;
+        if (userJson is Map) {
+          userSource = Map<String, dynamic>.from(userJson);
+        } else if (payload is Map) {
+          userSource = Map<String, dynamic>.from(payload);
+        }
+
+        if (accessToken != null) {
           final nowIso = DateTime.now().toIso8601String();
+          final baseUser = userSource ?? <String, dynamic>{};
           final normalized = <String, dynamic>{
-            'id': userJson['id'] ?? userJson['userId'] ?? userJson['uid'] ?? userName,
-            'userName': userJson['userName'] ?? userJson['username'] ?? userName,
-            'email': userJson['email'],
-            'fullName': userJson['fullName'] ?? userJson['name'] ?? userJson['displayName'],
-            'phone': userJson['phone'],
-            'avatar': userJson['avatar'] ?? userJson['avatarUrl'],
-            'createdAt': userJson['createdAt'] ?? nowIso,
-            'updatedAt': userJson['updatedAt'] ?? nowIso,
+            'id':
+                baseUser['id'] ??
+                baseUser['userId'] ??
+                baseUser['uid'] ??
+                userName,
+            'userName':
+                baseUser['userName'] ?? baseUser['username'] ?? userName,
+            'email': baseUser['email'],
+            'fullName':
+                baseUser['fullName'] ??
+                baseUser['name'] ??
+                baseUser['displayName'],
+            'phone': baseUser['phone'],
+            'avatar': baseUser['avatar'] ?? baseUser['avatarUrl'],
+            'createdAt': baseUser['createdAt'] ?? nowIso,
+            'updatedAt': baseUser['updatedAt'] ?? nowIso,
             'isOnline': true,
             'accessToken': accessToken,
             'refreshToken': refreshToken,
@@ -125,7 +158,6 @@ class ApiService {
               'refreshToken': refreshToken,
             };
           } catch (_) {
-            // Fallback: build User minimally if adapter parsing is strict
             final user = User(
               id: normalized['id'],
               userName: normalized['userName'],
@@ -149,31 +181,28 @@ class ApiService {
           }
         }
 
-        // If backend uses boolean flags but no tokens/user provided
+        // Fallback: if result flagged success from backend but missing full user/token.
         if (successFlag) {
           return {
             'success': false,
-            'message': data['message'] ?? 'Thiếu thông tin user hoặc token từ máy chủ',
+            'message': data['message'] ?? 'Đăng nhập thất bại',
           };
         }
       }
       return {
         'success': false,
-        'message': response.data is Map ? (response.data['message'] ?? 'Đăng nhập thất bại') : 'Đăng nhập thất bại',
+        'message': response.data is Map
+            ? (response.data['message'] ?? 'Đăng nhập thất bại')
+            : 'Đăng nhập thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
+  /// Lấy thông tin người dùng hiện tại
   Future<Map<String, dynamic>> me() async {
     try {
       final response = await _dio.get(AppConstants.accountMeEndpoint);
@@ -181,29 +210,22 @@ class ApiService {
         final data = response.data;
         if (data['success'] == true) {
           final userData = data['data'];
-          return {
-            'success': true,
-            'user': User.fromJson(userData),
-          };
+          return {'success': true, 'user': User.fromJson(userData)};
         }
       }
       return {
         'success': false,
-        'message': response.data['message'] ?? 'Lấy thông tin người dùng thất bại',
+        'message':
+            response.data['message'] ?? 'Lấy thông tin người dùng thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
+  /// Đăng ký tài khoản mới với thông tin người dùng
   Future<Map<String, dynamic>> register({
     required String userName,
     required String email,
@@ -212,42 +234,250 @@ class ApiService {
     String? phone,
   }) async {
     try {
-      final response = await _dio.post(AppConstants.registerEndpoint, data: {
-        'userName': userName,
-        'email': email,
-        'password': password,
-        'fullName': fullName,
-        'phone': phone,
-      });
+      final response = await _dio.post(
+        AppConstants.registerEndpoint,
+        data: {
+          'userName': userName,
+          'email': email,
+          'password': password,
+          'fullName': fullName,
+          'phone': phone,
+        },
+      );
 
       if (response.statusCode == 200) {
         final data = response.data;
-        if (data['success'] == true) {
-          return {
-            'success': true,
-            'message': 'Đăng ký thành công',
+
+        // Common flags/structures from various backends
+        final bool successFlag =
+            (data is Map &&
+                (data['success'] == true || data['isSuccess'] == true)) ||
+            (data is Map && data['data'] != null);
+
+        // Try to extract payload from multiple shapes
+        final dynamic payload = (data is Map && data['data'] != null)
+            ? data['data']
+            : data;
+
+        // Extract token and refresh token with multiple key possibilities
+        final String? token = (payload is Map)
+            ? (payload['token'] ??
+                      payload['accessToken'] ??
+                      payload['access_token'])
+                  as String?
+            : (data['token'] ?? data['accessToken'] ?? data['access_token'])
+                  as String?;
+        final String? refreshToken = (payload is Map)
+            ? (payload['refreshToken'] ?? payload['refresh_token']) as String?
+            : (data['refreshToken'] ?? data['refresh_token']) as String?;
+
+        // Extract user object from multiple locations / key names
+        dynamic userJson = (payload is Map)
+            ? (payload['user'] ?? payload['account'] ?? payload['profile'])
+            : null;
+        if (userJson == null && data is Map) {
+          userJson = data['user'] ?? data['account'] ?? data['profile'];
+        }
+
+        // If user not wrapped, sometimes backend returns user fields at root
+        if (userJson == null && payload is Map) {
+          final possibleUserKeys = ['id', 'userName', 'username', 'fullName'];
+          final hasUserShape = possibleUserKeys.any(
+            (k) => payload.containsKey(k),
+          );
+          if (hasUserShape) userJson = payload;
+        }
+
+        if (successFlag && userJson != null) {
+          // Normalize and ensure required fields for User model
+          final nowIso = DateTime.now().toIso8601String();
+          final userMap = Map<String, dynamic>.from(userJson as Map);
+          final normalized = <String, dynamic>{
+            'id':
+                userJson['id'] ??
+                userJson['userId'] ??
+                userJson['uid'] ??
+                userName,
+            'userName':
+                userJson['userName'] ?? userJson['username'] ?? userName,
+            'email': userJson['email'],
+            'fullName':
+                userJson['fullName'] ??
+                userJson['name'] ??
+                userJson['displayName'],
+            'phone': userJson['phone'],
+            'avatar': userJson['avatar'] ?? userJson['avatarUrl'],
+            'createdAt': userJson['createdAt'] ?? nowIso,
+            'updatedAt': userJson['updatedAt'] ?? nowIso,
+            'isOnline': true,
+            'accessToken': token,
+            'refreshToken': refreshToken,
           };
+
+          try {
+            final User user = User.fromJson(normalized);
+            return {
+              'success': true,
+              'message': data['message'] ?? 'Đăng ký thành công',
+              'user': user,
+              'token': token,
+            };
+          } catch (_) {
+            final User user = User(
+              id: normalized['id'],
+              userName: normalized['userName'],
+              email: normalized['email'],
+              fullName: normalized['fullName'],
+              phone: normalized['phone'],
+              avatar: normalized['avatar'],
+              createdAt: DateTime.parse(normalized['createdAt']),
+              updatedAt: DateTime.parse(normalized['updatedAt']),
+              isOnline: true,
+              accessToken: token,
+              refreshToken: refreshToken,
+            );
+            return {
+              'success': true,
+              'message': data['message'] ?? 'Đăng ký thành công',
+              'user': user,
+              'token': token,
+            };
+          }
         }
       }
-      
+
       return {
         'success': false,
         'message': response.data['message'] ?? 'Đăng ký thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      String message = _handleDioError(e);
+      final responseData = e.response?.data;
+      if (responseData != null) {
+        if (responseData is Map && responseData['message'] != null) {
+          message = responseData['message'].toString();
+        } else if (responseData is String) {
+          message = responseData;
+        }
+      }
+      if (message.toLowerCase().contains('tồn tại')) {
+        message = 'Tài khoản đã tồn tại';
+      }
+      return {'success': false, 'message': message};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
-  // Income Expense APIs
+  // === Income Expense APIs ===
+  /// Lọc danh sách thu chi theo nhiều tiêu chí (loại, khoảng ngày, số tiền, ...)
+  Future<Map<String, dynamic>> filterIncomeExpenses({
+    int? type,
+    String? search,
+    String? range,
+    String? currency,
+    int? year,
+    int? month,
+    int? day,
+    double? amountFrom,
+    double? amountTo,
+    DateTime? fromDate,
+    DateTime? toDate,
+    String? quickDate,
+  }) async {
+    try {
+      final payload = <String, dynamic>{
+        if (type != null) 'type': type,
+        if (search != null) 'search': search,
+        if (range != null) 'range': range,
+        if (currency != null) 'currency': currency,
+        if (year != null) 'year': year,
+        if (month != null) 'month': month,
+        if (day != null) 'day': day,
+        if (amountFrom != null) 'amountFrom': amountFrom,
+        if (amountTo != null) 'amountTo': amountTo,
+        if (fromDate != null) 'fromDate': fromDate.toIso8601String(),
+        if (toDate != null) 'toDate': toDate.toIso8601String(),
+        if (quickDate != null) 'quickDate': quickDate,
+      };
+
+      final response = await _dio.post(
+        '${AppConstants.incomeExpenseEndpoint}/filter',
+        data: payload,
+      );
+
+      if (response.statusCode == 200) {
+        final data = response.data;
+        if (data is Map && data['success'] == true && data['data'] != null) {
+          return {'success': true, 'data': data['data']};
+        }
+      }
+
+      return {
+        'success': false,
+        'message': response.data is Map
+            ? (response.data['message'] ?? 'Lấy danh sách thu chi thất bại')
+            : 'Lấy danh sách thu chi thất bại',
+      };
+    } on DioException catch (e) {
+      return {'success': false, 'message': _handleDioError(e)};
+    } catch (e) {
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
+    }
+  }
+
+  /// Lấy lịch sử thu chi được nhóm theo ngày (day/week/month/year)
+  Future<Map<String, dynamic>> getIncomeExpenseHistory({String? range}) async {
+    try {
+      final url = '${AppConstants.incomeExpenseEndpoint}/history';
+      final fullUrl = '${AppConstants.baseUrl}$url';
+      final queryParams = range != null && range.isNotEmpty
+          ? {'range': range}
+          : null;
+
+      print('🔍 DEBUG: Calling getIncomeExpenseHistory');
+      print('   URL: $fullUrl');
+      print('   Query Params: $queryParams');
+      print(
+        '   Token: ${_accessToken != null ? "✅ SET (${_accessToken?.substring(0, 20)}...)" : "❌ NOT SET"}',
+      );
+
+      final response = await _dio.get(url, queryParameters: queryParams);
+
+      print('   Status: ${response.statusCode}');
+      print('   Response: ${response.data}');
+
+      if (response.statusCode == 200) {
+        final data = response.data;
+        if (data is Map && data['success'] == true && data['data'] != null) {
+          print(
+            '   ✅ Success! Items count: ${(data['data'] as List?)?.length ?? 0}',
+          );
+          return {'success': true, 'data': data['data']};
+        } else {
+          print('   ⚠️ Response success=false or data=null');
+        }
+      }
+
+      print('   ❌ Failed with status ${response.statusCode}');
+      return {
+        'success': false,
+        'message': response.data is Map
+            ? (response.data['message'] ?? 'Lấy lịch sử thu chi thất bại')
+            : 'Lấy lịch sử thu chi thất bại',
+      };
+    } on DioException catch (e) {
+      print('   ❌ DioException: ${e.message}');
+      print('   Status: ${e.response?.statusCode}');
+      print('   Response: ${e.response?.data}');
+      return {'success': false, 'message': _handleDioError(e)};
+    } catch (e) {
+      print('   ❌ Exception: $e');
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
+    }
+  }
+
+  /// Lấy danh sách thu chi phân trang
   Future<Map<String, dynamic>> getIncomeExpenses({
     int page = 1,
     int pageSize = 20,
@@ -259,10 +489,7 @@ class ApiService {
     String? currency,
   }) async {
     try {
-      final queryParams = <String, dynamic>{
-        'page': page,
-        'pageSize': pageSize,
-      };
+      final queryParams = <String, dynamic>{'page': page, 'pageSize': pageSize};
 
       if (search != null && search.isNotEmpty) {
         queryParams['searchValue'] = search;
@@ -286,25 +513,22 @@ class ApiService {
           };
         }
       }
-      
+
       return {
         'success': false,
         'message': response.data['message'] ?? 'Lấy danh sách thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
-  Future<Map<String, dynamic>> createIncomeExpense(IncomeExpense incomeExpense) async {
+  /// Tạo mới một bản ghi thu chi
+  Future<Map<String, dynamic>> createIncomeExpense(
+    IncomeExpense incomeExpense,
+  ) async {
     try {
       final response = await _dio.post(
         AppConstants.incomeExpenseEndpoint,
@@ -313,7 +537,7 @@ class ApiService {
           'amount': incomeExpense.amount,
           'currency': incomeExpense.currency,
           'date': incomeExpense.date.toIso8601String(),
-          'description': incomeExpense.description,
+          'note': incomeExpense.description,
           'categoryId': incomeExpense.categoryId,
         },
       );
@@ -328,25 +552,22 @@ class ApiService {
           };
         }
       }
-      
+
       return {
         'success': false,
         'message': response.data['message'] ?? 'Tạo giao dịch thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
-  Future<Map<String, dynamic>> updateIncomeExpense(IncomeExpense incomeExpense) async {
+  /// Cập nhật một bản ghi thu chi
+  Future<Map<String, dynamic>> updateIncomeExpense(
+    IncomeExpense incomeExpense,
+  ) async {
     try {
       final response = await _dio.put(
         '${AppConstants.incomeExpenseEndpoint}/${incomeExpense.id}',
@@ -355,7 +576,7 @@ class ApiService {
           'amount': incomeExpense.amount,
           'currency': incomeExpense.currency,
           'date': incomeExpense.date.toIso8601String(),
-          'description': incomeExpense.description,
+          'note': incomeExpense.description,
           'categoryId': incomeExpense.categoryId,
         },
       );
@@ -370,24 +591,19 @@ class ApiService {
           };
         }
       }
-      
+
       return {
         'success': false,
         'message': response.data['message'] ?? 'Cập nhật giao dịch thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
+  /// Xóa một bản ghi thu chi
   Future<Map<String, dynamic>> deleteIncomeExpense(String id) async {
     try {
       final response = await _dio.delete(
@@ -397,62 +613,59 @@ class ApiService {
       if (response.statusCode == 200) {
         final data = response.data;
         if (data['success'] == true) {
-          return {
-            'success': true,
-            'message': 'Xóa giao dịch thành công',
-          };
+          return {'success': true, 'message': 'Xóa giao dịch thành công'};
         }
       }
-      
+
       return {
         'success': false,
         'message': response.data['message'] ?? 'Xóa giao dịch thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
-  // Category APIs
+  // === Category APIs ===
+  /// Lấy danh sách tất cả danh mục
   Future<Map<String, dynamic>> getCategories() async {
     try {
       final response = await _dio.get(AppConstants.categoryEndpoint);
 
       if (response.statusCode == 200) {
         final data = response.data;
-        if (data['success'] == true) {
-          return {
-            'success': true,
-            'data': data['data'],
-          };
+
+        // Support both 'success' and 'responseCode' cases from backend
+        final successFlag =
+            (data is Map && data['success'] == true) ||
+            (data is Map && data['responseCode'] == 200);
+
+        if (successFlag && data is Map && data['data'] != null) {
+          return {'success': true, 'data': data['data']};
+        }
+
+        // Fallback: maybe the API returns the list directly
+        if (data is List) {
+          return {'success': true, 'data': data};
         }
       }
-      
+
       return {
         'success': false,
-        'message': response.data['message'] ?? 'Lấy danh mục thất bại',
+        'message': response.data is Map
+            ? (response.data['message'] ?? 'Lấy danh mục thất bại')
+            : 'Lấy danh mục thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
+  /// Cập nhật một danh mục
   Future<Map<String, dynamic>> updateCategory(Category category) async {
     try {
       final response = await _dio.put(
@@ -481,28 +694,22 @@ class ApiService {
         'message': response.data['message'] ?? 'Cập nhật danh mục thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
+  /// Xóa một danh mục
   Future<Map<String, dynamic>> deleteCategory(String id) async {
     try {
-      final response = await _dio.delete('${AppConstants.categoryEndpoint}/$id');
+      final response = await _dio.delete(
+        '${AppConstants.categoryEndpoint}/$id',
+      );
       if (response.statusCode == 200) {
         final data = response.data;
         if (data['success'] == true) {
-          return {
-            'success': true,
-            'message': 'Xóa danh mục thành công',
-          };
+          return {'success': true, 'message': 'Xóa danh mục thành công'};
         }
       }
       return {
@@ -510,20 +717,18 @@ class ApiService {
         'message': response.data['message'] ?? 'Xóa danh mục thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
-  // Report APIs
-  Future<Map<String, dynamic>> getReportOverview({String? from, String? to}) async {
+  // === Report APIs ===
+  /// Lấy báo cáo tổng quan trong khoảng thời gian
+  Future<Map<String, dynamic>> getReportOverview({
+    String? from,
+    String? to,
+  }) async {
     try {
       final response = await _dio.get(
         AppConstants.reportOverviewEndpoint,
@@ -535,10 +740,7 @@ class ApiService {
       if (response.statusCode == 200) {
         final data = response.data;
         if (data['success'] == true) {
-          return {
-            'success': true,
-            'data': data['data'],
-          };
+          return {'success': true, 'data': data['data']};
         }
       }
       return {
@@ -546,19 +748,17 @@ class ApiService {
         'message': response.data['message'] ?? 'Lấy báo cáo tổng quan thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
-  Future<Map<String, dynamic>> getReportByCategory({required int year, required int month}) async {
+  /// Lấy báo cáo thu chi theo danh mục (năm, tháng)
+  Future<Map<String, dynamic>> getReportByCategory({
+    required int year,
+    required int month,
+  }) async {
     try {
       final response = await _dio.get(
         AppConstants.reportByCategoryEndpoint,
@@ -567,29 +767,22 @@ class ApiService {
       if (response.statusCode == 200) {
         final data = response.data;
         if (data['success'] == true) {
-          return {
-            'success': true,
-            'data': data['data'],
-          };
+          return {'success': true, 'data': data['data']};
         }
       }
       return {
         'success': false,
-        'message': response.data['message'] ?? 'Lấy báo cáo theo danh mục thất bại',
+        'message':
+            response.data['message'] ?? 'Lấy báo cáo theo danh mục thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
+  /// Lấy báo cáo thu chi theo từng tháng trong năm
   Future<Map<String, dynamic>> getReportByMonth({required int year}) async {
     try {
       final response = await _dio.get(
@@ -599,40 +792,30 @@ class ApiService {
       if (response.statusCode == 200) {
         final data = response.data;
         if (data['success'] == true) {
-          return {
-            'success': true,
-            'data': data['data'],
-          };
+          return {'success': true, 'data': data['data']};
         }
       }
       return {
         'success': false,
-        'message': response.data['message'] ?? 'Lấy báo cáo theo tháng thất bại',
+        'message':
+            response.data['message'] ?? 'Lấy báo cáo theo tháng thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
-  // Settings APIs
+  // === Settings APIs ===
+  /// Lấy cài đặt của người dùng
   Future<Map<String, dynamic>> getSettings() async {
     try {
       final response = await _dio.get(AppConstants.settingsEndpoint);
       if (response.statusCode == 200) {
         final data = response.data;
         if (data['success'] == true) {
-          return {
-            'success': true,
-            'data': data['data'],
-          };
+          return {'success': true, 'data': data['data']};
         }
       }
       return {
@@ -640,21 +823,21 @@ class ApiService {
         'message': response.data['message'] ?? 'Lấy cài đặt thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
-  Future<Map<String, dynamic>> updateSettings(Map<String, dynamic> settings) async {
+  /// Cập nhật cài đặt của người dùng
+  Future<Map<String, dynamic>> updateSettings(
+    Map<String, dynamic> settings,
+  ) async {
     try {
-      final response = await _dio.put(AppConstants.settingsEndpoint, data: settings);
+      final response = await _dio.put(
+        AppConstants.settingsEndpoint,
+        data: settings,
+      );
       if (response.statusCode == 200) {
         final data = response.data;
         if (data['success'] == true) {
@@ -670,18 +853,13 @@ class ApiService {
         'message': response.data['message'] ?? 'Cập nhật cài đặt thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
+  /// Tạo mới một danh mục
   Future<Map<String, dynamic>> createCategory(Category category) async {
     try {
       final response = await _dio.post(
@@ -706,25 +884,20 @@ class ApiService {
           };
         }
       }
-      
+
       return {
         'success': false,
         'message': response.data['message'] ?? 'Tạo danh mục thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
-  // Sync APIs
+  // === Sync APIs ===
+  /// Đồng bộ dữ liệu cục bộ (thu chi, danh mục) lên server
   Future<Map<String, dynamic>> syncData({
     required List<IncomeExpense> incomeExpenses,
     required List<Category> categories,
@@ -748,25 +921,45 @@ class ApiService {
           };
         }
       }
-      
+
       return {
         'success': false,
         'message': response.data['message'] ?? 'Đồng bộ dữ liệu thất bại',
       };
     } on DioException catch (e) {
-      return {
-        'success': false,
-        'message': _handleDioError(e),
-      };
+      return {'success': false, 'message': _handleDioError(e)};
     } catch (e) {
-      return {
-        'success': false,
-        'message': 'Đã xảy ra lỗi không xác định',
-      };
+      return {'success': false, 'message': 'Đã xảy ra lỗi không xác định'};
     }
   }
 
+  /// Xử lý lỗi Dio và chuyển đổi thành thông báo lỗi tiếng Việt
   String _handleDioError(DioException error) {
+    // If the backend sends an explicit message in the response, use it first.
+    String? serverMessage;
+    final responseData = error.response?.data;
+    if (responseData is Map && responseData['message'] != null) {
+      serverMessage = responseData['message'].toString();
+    } else if (responseData is String && responseData.isNotEmpty) {
+      serverMessage = responseData;
+    }
+
+    // Normalize for common Vietnamese/English messages
+    final lowerMessage = serverMessage?.toLowerCase() ?? '';
+    if (lowerMessage.contains('không tồn tại') ||
+        lowerMessage.contains('not found') ||
+        lowerMessage.contains('user not found') ||
+        lowerMessage.contains('account not found')) {
+      return 'Tài khoản chưa tồn tại';
+    }
+
+    if (lowerMessage.contains('mật khẩu') ||
+        lowerMessage.contains('password') ||
+        lowerMessage.contains('invalid password') ||
+        lowerMessage.contains('wrong password')) {
+      return 'Mật khẩu sai';
+    }
+
     switch (error.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
@@ -775,13 +968,25 @@ class ApiService {
       case DioExceptionType.badResponse:
         switch (error.response?.statusCode) {
           case 400:
+            if (serverMessage != null && serverMessage.isNotEmpty) {
+              return serverMessage;
+            }
             return 'Yêu cầu không hợp lệ';
           case 401:
-            return 'Không có quyền truy cập';
+            if (serverMessage != null && serverMessage.isNotEmpty) {
+              return serverMessage;
+            }
+            return 'Sai tên đăng nhập hoặc mật khẩu';
           case 403:
-            return 'Bị cấm truy cập';
+            if (serverMessage != null && serverMessage.isNotEmpty) {
+              return serverMessage;
+            }
+            return 'Không có quyền truy cập';
           case 404:
-            return 'Không tìm thấy tài nguyên';
+            if (serverMessage != null && serverMessage.isNotEmpty) {
+              return serverMessage;
+            }
+            return 'Tài khoản chưa tồn tại';
           case 500:
             return 'Lỗi server';
           default:
@@ -792,6 +997,9 @@ class ApiService {
       case DioExceptionType.connectionError:
         return 'Không thể kết nối đến server';
       default:
+        if (serverMessage != null && serverMessage.isNotEmpty) {
+          return serverMessage;
+        }
         return 'Lỗi kết nối: ${error.message}';
     }
   }

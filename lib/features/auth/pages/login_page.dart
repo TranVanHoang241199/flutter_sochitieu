@@ -48,7 +48,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           refreshToken: refreshToken,
         );
 
-        await ref.read(currentUserProvider.notifier).setCurrentUser(loggedInUser);
+        // Set access token for API calls
+        ref.read(apiServiceProvider).setAccessToken(accessToken);
+
+        await ref
+            .read(currentUserProvider.notifier)
+            .setCurrentUser(loggedInUser);
 
         // Trigger sync after login
         try {
@@ -70,20 +75,27 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         );
       } else {
         if (!mounted) return;
+        String message = result['message']?.toString() ?? 'Đăng nhập thất bại';
+        final lower = message.toLowerCase();
+
+        if (lower.contains('mật khẩu') || lower.contains('password')) {
+          message = 'Mật khẩu sai';
+        } else if (lower.contains('không tồn tại') ||
+            lower.contains('chưa tồn tại') ||
+            lower.contains('not found') ||
+            lower.contains('user does not exist') ||
+            lower.contains('account does not exist')) {
+          message = 'Tài khoản chưa tồn tại';
+        }
+
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result['message']?.toString() ?? 'Đăng nhập thất bại'),
-            backgroundColor: Colors.red,
-          ),
+          SnackBar(content: Text(message), backgroundColor: Colors.red),
         );
       }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Lỗi: $e'),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text('Lỗi: $e'), backgroundColor: Colors.red),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -93,9 +105,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Đăng nhập'),
-      ),
+      appBar: AppBar(title: const Text('Đăng nhập')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppConstants.largePadding),
@@ -108,16 +118,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 Text(
                   'Chào mừng trở lại!',
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Đăng nhập để tiếp tục quản lý chi tiêu của bạn',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: Theme.of(context).hintColor),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).hintColor,
+                  ),
                 ),
                 const SizedBox(height: 24),
                 TextFormField(
@@ -148,8 +157,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     prefixIcon: const Icon(Icons.lock),
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
-                      icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off),
-                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
                     ),
                   ),
                   validator: (value) {
@@ -172,7 +186,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           )
                         : const Text(
                             'Đăng nhập',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                   ),
                 ),

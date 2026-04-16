@@ -48,7 +48,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           refreshToken: refreshToken,
         );
 
-        await ref.read(currentUserProvider.notifier).setCurrentUser(loggedInUser);
+        await ref
+            .read(currentUserProvider.notifier)
+            .setCurrentUser(loggedInUser);
 
         if (!mounted) return;
         Navigator.of(context).pushAndRemoveUntil(
@@ -57,20 +59,35 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         );
       } else {
         if (!mounted) return;
+        String message = result['message']?.toString() ?? 'Đăng nhập thất bại';
+        final lower = message.toLowerCase();
+
+        if (lower.contains('không tồn tại') ||
+            lower.contains('chưa tồn tại') ||
+            lower.contains('not found') ||
+            lower.contains('does not exist') ||
+            lower.contains('user not found') ||
+            lower.contains('account not found')) {
+          message = 'Tài khoản chưa tồn tại';
+        } else if (lower.contains('sai tên đăng nhập hoặc mật khẩu') ||
+            lower.contains('invalid username or password') ||
+            lower.contains('tên đăng nhập hoặc mật khẩu')) {
+          message = 'Sai tên đăng nhập hoặc mật khẩu';
+        } else if (lower.contains('mật khẩu') ||
+            lower.contains('password') ||
+            lower.contains('wrong password') ||
+            lower.contains('invalid password')) {
+          message = 'Mật khẩu sai';
+        }
+
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result['message']?.toString() ?? 'Đăng nhập thất bại'),
-            backgroundColor: Colors.red,
-          ),
+          SnackBar(content: Text(message), backgroundColor: Colors.red),
         );
       }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Lỗi: $e'),
-          backgroundColor: Colors.red,
-        ),
+        SnackBar(content: Text('Lỗi: $e'), backgroundColor: Colors.red),
       );
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -80,9 +97,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Đăng nhập'),
-      ),
+      appBar: AppBar(title: const Text('Đăng nhập')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(AppConstants.largePadding),
@@ -95,17 +110,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 Text(
                   'Chào mừng trở lại!',
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
+                    fontWeight: FontWeight.bold,
+                  ),
                   textAlign: TextAlign.left,
                 ),
                 const SizedBox(height: 8),
                 Text(
                   'Đăng nhập để tiếp tục quản lý chi tiêu của bạn',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: Theme.of(context).hintColor),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).hintColor,
+                  ),
                 ),
                 const SizedBox(height: 24),
 
@@ -144,8 +158,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     prefixIcon: const Icon(Icons.lock),
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
-                      icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off),
-                      onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
                     ),
                   ),
                   validator: (value) {
@@ -171,7 +190,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                           )
                         : const Text(
                             'Đăng nhập',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                   ),
                 ),
